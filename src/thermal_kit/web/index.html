@@ -1,0 +1,792 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1" />
+  <meta name="renderer" content="webkit" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MI1602 热像调试台</title>
+  <link rel="stylesheet" href="static/styles.css?v=20261216ml1" />
+</head>
+<body data-mode="live">
+  <!-- Unified Minimal Topbar -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand">
+        <span class="brand-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3l7 3v5c0 5-3.1 8.8-7 10-3.9-1.2-7-5-7-10V6l7-3z" />
+            <circle cx="12" cy="11.5" r="2.6" />
+          </svg>
+        </span>
+        <div class="brand-text">
+          <h1 id="brandTitle">热像调试台</h1>
+          <span class="brand-sub" id="brandSub">MI1602 · 设备联调与算法校验</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="topbar-center">
+      <div class="seg-control mode-switch" role="tablist" aria-label="数据模式">
+        <button id="btnModeLive" class="seg-btn active" role="tab" aria-selected="true" type="button">实时监测</button>
+        <button id="btnModeReplay" class="seg-btn" role="tab" aria-selected="false" type="button">归档回放</button>
+      </div>
+      <div class="device-group live-only">
+        <span class="status-dot" id="liveStatusDot" aria-hidden="true"></span>
+        <select id="selectDevice" class="device-select mono" aria-label="选择调试设备"></select>
+        <button id="btnToggleAddDevice" class="icon-btn" type="button" title="添加设备号" aria-label="添加设备号">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+        </button>
+        <div class="popover-panel add-device-popover" id="addDevicePopover" hidden>
+          <div class="popover-row">
+            <input id="inputAddDevice" type="text" placeholder="输入设备号 如 ASH01204" spellcheck="false" autocomplete="off" aria-label="新设备号" />
+            <button id="btnConfirmAddDevice" class="btn btn-primary btn-sm" type="button">切换</button>
+          </div>
+        </div>
+      </div>
+
+      <select id="selectDataset" class="dataset-select" aria-label="选择回放数据集"></select>
+    </div>
+
+    <div class="topbar-right">
+      <span class="conn-pill mono" id="connPill" aria-live="polite" title="阿里云 OSS 实时连接状态">连接中…</span>
+
+      <!-- Quick utilities -->
+      <button id="btnToggleTuning" class="btn btn-sm" type="button" aria-expanded="false" aria-controls="tuningDrawer" title="展开或收起右侧调参栏">
+        调参区
+      </button>
+      <button id="btnRecordTop" class="btn btn-sm btn-record" type="button" title="录制当前实时无损 .bin 数据">
+        <span class="rec-dot" aria-hidden="true"></span>
+        <span id="btnRecordTopLabel">录制 .bin</span>
+      </button>
+      <button id="btnConnToggle" class="icon-btn" type="button" title="断开/重连实时流" aria-label="断开或重连实时流">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M18.36 6.64a9 9 0 1 1-12.73 0" />
+          <line x1="12" y1="2" x2="12" y2="12" />
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- 3-Zone Adaptive Workspace: 宽屏下左右两栏常驻撑满 + 中间4:3红外主画面居中；窄屏回退精简边栏+抽屉 -->
+  <main class="workspace">
+    <!-- Zone 1 (Left): 数据区域（常驻精简速览栏 + 悬浮详情抽屉） -->
+    <section class="zone zone-data">
+      <div class="side-rail data-rail" id="dataRail">
+        <div class="rail-head">
+          <span class="zone-tag data">数据</span>
+          <span class="tab-dot" id="tabAlgoDot" hidden title="存在高危异常告警"></span>
+        </div>
+
+        <button id="btnOpenDataDrawer" class="rail-expand-btn" type="button" aria-expanded="false" aria-controls="dataDrawer" title="展开算法校验数据、体征趋势图与事件证据链">
+          <span>详情</span>
+          <span aria-hidden="true">▸</span>
+        </button>
+
+        <div class="rail-metrics" id="railMetricsClick" aria-live="off">
+          <div class="rail-metric">
+            <span class="rm-k">跌倒</span>
+            <strong class="rm-v ok" id="railFallVal">正常</strong>
+          </div>
+          <div class="rail-metric">
+            <span class="rm-k">在离床</span>
+            <strong class="rm-v" id="railBedVal">--</strong>
+          </div>
+          <div class="rail-metric live-only">
+            <span class="rm-k">心率</span>
+            <strong class="rm-v mono hr" id="railHrVal">--</strong>
+            <span class="rm-u">bpm</span>
+          </div>
+          <div class="rail-metric live-only">
+            <span class="rm-k">呼吸</span>
+            <strong class="rm-v mono br" id="railBrVal">--</strong>
+            <span class="rm-u">次/分</span>
+          </div>
+          <div class="rail-metric live-only">
+            <span class="rm-k">体动</span>
+            <strong class="rm-v" id="railMoveVal">--</strong>
+          </div>
+        </div>
+      </div>
+
+      <!-- Floating Left Data Detail Drawer (slides over left edge without shrinking center thermal stage) -->
+      <div class="zone-drawer drawer-left" id="dataDrawer" hidden>
+        <div class="zone-bar drawer-bar">
+          <div class="zone-title-group">
+            <span class="zone-tag data">数据区域</span>
+            <span class="zone-sub">算法校验 · 生命体征 · 证据链</span>
+          </div>
+          <button id="btnCloseDataDrawer" class="btn btn-xs btn-ghost" type="button" title="收起数据详情抽屉">收起 ◂</button>
+        </div>
+
+        <div id="tabPaneAlgo" class="zone-body inspector-pane">
+        <!-- Live Safety & Occupancy Status (2 non-redundant real-time states) -->
+        <section class="panel-block status-pair">
+          <div class="status-cell" id="cellFallStatus">
+            <span class="cell-label">跌倒检测</span>
+            <strong class="cell-value ok" id="kpiFallState">安全正常</strong>
+            <span class="cell-sub mono" id="kpiFallMeta">累计 0 次</span>
+          </div>
+          <div class="status-cell" id="cellBedStatus">
+            <div class="cell-head-row">
+              <span class="cell-label">在离床检测</span>
+              <span class="count-pill mono" id="badgePersonCount">0 人</span>
+            </div>
+            <strong class="cell-value" id="kpiBedState">未标定床区</strong>
+            <span class="cell-sub mono" id="kpiBedMeta">在床率 --% · 离床 0 次</span>
+          </div>
+        </section>
+
+        <!-- Millimeter-Wave Radar Vitals & Thermal×Radar Dual-Modal Fusion Card -->
+        <article class="panel-block radar-card" id="radarPanel">
+          <header class="block-head radar-head">
+            <div class="block-title-group">
+              <h2>毫米波体征 · 双模融合</h2>
+              <span class="badge mono" id="radarStatusBadge">待检测</span>
+            </div>
+            <span class="mono muted radar-ts" id="radarUpdatedAt">--:--:--</span>
+          </header>
+
+          <div class="radar-kpi-grid live-only" aria-live="off">
+            <div class="radar-kpi">
+              <span class="radar-kpi-k">心率</span>
+              <strong class="radar-kpi-v mono" id="kpiRadarHr">--</strong>
+              <span class="radar-kpi-u">bpm</span>
+            </div>
+            <div class="radar-kpi">
+              <span class="radar-kpi-k">呼吸</span>
+              <strong class="radar-kpi-v mono" id="kpiRadarBr">--</strong>
+              <span class="radar-kpi-u">次/分</span>
+            </div>
+            <div class="radar-kpi">
+              <span class="radar-kpi-k">雷达在床</span>
+              <strong class="radar-kpi-v" id="kpiRadarBed">--</strong>
+              <span class="radar-kpi-u mono" id="kpiRadarBedPct">今日 --%</span>
+            </div>
+            <div class="radar-kpi">
+              <span class="radar-kpi-k">体动</span>
+              <strong class="radar-kpi-v" id="kpiRadarMove">--</strong>
+              <span class="radar-kpi-u mono" id="kpiRadarMoveTotal">今日 -- 次</span>
+            </div>
+          </div>
+
+          <div class="fusion-strip live-only" id="fusionStrip">
+            <div class="fusion-strip-top">
+              <span class="verdict-pill neutral" id="fusionLivenessBadge">双模待命</span>
+              <span class="fusion-consistency" id="fusionConsistencyText" role="status" aria-live="polite" aria-atomic="true">等待雷达与热像同步…</span>
+            </div>
+            <p class="fusion-note" id="fusionEvidenceNote" hidden></p>
+          </div>
+
+          <figure class="radar-trend-figure">
+            <div class="radar-trend-bar">
+              <div class="radar-legend">
+                <span class="leg-item"><i class="leg-dot hr" aria-hidden="true"></i>心率</span>
+                <span class="leg-item"><i class="leg-dot br" aria-hidden="true"></i>呼吸</span>
+                <span class="leg-item"><i class="leg-dot bed" aria-hidden="true"></i>在床</span>
+              </div>
+              <div class="radar-win-group" role="group" aria-label="体征趋势时间窗">
+                <button type="button" class="radar-win-btn" data-win="60" aria-pressed="false">1h</button>
+                <button type="button" class="radar-win-btn active" data-win="180" aria-pressed="true">3h</button>
+                <button type="button" class="radar-win-btn" data-win="0" aria-pressed="false">今日</button>
+              </div>
+            </div>
+            <canvas id="chartRadarVitals" width="420" height="84" role="img" aria-label="毫米波雷达心率与呼吸变化趋势图"></canvas>
+            <figcaption class="radar-trend-caption mono" id="radarTodaySummary">今日在床 --% · 离床 -- 次 · 心率 -- · 呼吸 --</figcaption>
+          </figure>
+        </article>
+
+        <!-- Active Target Breakdown -->
+        <section class="panel-block targets-block" id="targetsBlock" hidden>
+          <button id="btnToggleTracks" class="targets-summary" type="button" aria-expanded="true">
+            <span id="kpiPersonRoles">视野内暂无人员</span>
+            <span class="caret" aria-hidden="true">▾</span>
+          </button>
+          <div class="track-list" id="trackList"></div>
+        </section>
+
+        <!-- Risk & Audit Evidence Timeline -->
+        <section class="panel-block timeline-panel">
+          <div class="block-head">
+            <h2>事件证据链</h2>
+            <span class="mono muted" id="eventCountBadge">0 条</span>
+          </div>
+          <div id="auditSummaryBox" class="audit-summary" hidden></div>
+          <div id="eventTimeline" class="event-list">
+            <p class="empty-hint">暂无异常与关键事件。在归档回放中执行「算法跑批」后，点击事件可直达对应证据帧。</p>
+          </div>
+        </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- Zone 2 (Center): 主画面（保持 4:3 红外画布比例居中展示，宽屏两侧交由左右两栏撑满） -->
+    <section class="zone zone-stage stage">
+      <div class="stage-card">
+        <!-- Compact Single-Row Stage Top Control Bar -->
+        <div class="stage-head">
+          <div class="stage-head-left">
+            <span class="zone-tag">主画面</span>
+            <strong class="stage-title" id="stageTitle">正在确认设备…</strong>
+            <span class="stage-meta mono" id="stageSubMeta">等待首帧…</span>
+          </div>
+
+          <div class="stage-head-right">
+            <div class="stage-actions">
+              <button id="btnHoldLive" class="btn btn-sm live-only" type="button" aria-pressed="false" title="只暂停本页画面，接收和录制继续" disabled>定格</button>
+              <button id="btnDrawBedRoi" class="btn btn-sm" type="button" title="在画面上拖拽框选床位区域">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="4 3" />
+                </svg>
+                <span id="btnDrawBedRoiLabel">标定床区</span>
+              </button>
+              <button id="btnAlgoEnabled" class="btn btn-sm active" type="button" title="开启或关闭算法框选叠加">算法叠加</button>
+              <button id="btnAlgoTrail" class="btn btn-sm active" type="button" title="显示目标运动轨迹">轨迹</button>
+              <button id="btnAlgoReset" class="icon-btn" type="button" title="重置背景模型与统计状态" aria-label="重置背景模型与统计状态">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" />
+                </svg>
+              </button>
+            </div>
+            <div class="hover-chip mono" id="hoverReadout" hidden>--.-°C</div>
+          </div>
+        </div>
+
+        <!-- Maximized Thermal Viewport + Floating Contextual Banners + Slim Colorbar -->
+        <div class="canvas-stage">
+          <div class="stage-banners-overlay">
+            <div class="banner banner-alert" id="algoAlertBanner" role="alert" hidden></div>
+            <div class="banner banner-info bed-draw-banner" id="bedDrawBanner" role="status" hidden>
+              <div class="bed-draw-main">
+                <span id="bedDrawInfo">框选床位或点击自动识别（Enter 保存 · Esc 取消）</span>
+                <div class="bed-draw-actions">
+                  <button id="btnBedAutoDetect" class="btn btn-xs" type="button" title="自动识别当前设备或回放录像的斜床位置">自动识别</button>
+                  <button id="btnClearBedInBanner" class="btn btn-xs btn-ghost" type="button" title="清除当前已保存的床区标定" hidden>清除</button>
+                  <button id="btnCancelBedDraw" class="btn btn-xs" type="button">取消</button>
+                  <button id="btnSaveBedRoi" class="btn btn-xs btn-primary" type="button" disabled>保存</button>
+                </div>
+              </div>
+              <div class="bed-draw-warn" id="bedDrawWarn" hidden></div>
+            </div>
+            <div class="banner banner-warn" id="staleBanner" role="status" hidden></div>
+            <div class="banner banner-subtle" id="uncalibratedBanner" hidden>
+              <span>未标定床区（影响防跌倒豁免与在离床校验）</span>
+              <div class="bed-draw-actions">
+                <button id="btnBannerAutoBed" class="btn btn-xs btn-primary" type="button">自动识别</button>
+                <button id="btnBannerCalibrate" class="btn btn-xs" type="button">手动框选</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="canvas-wrap" id="canvasWrap">
+            <canvas id="thermalCanvas" width="960" height="720"></canvas>
+            <canvas id="overlayCanvas" width="960" height="720"></canvas>
+            <div class="person-empty-pill" id="personEmptyPill" hidden>视野内无人 · 背景已屏蔽</div>
+            <div class="empty-overlay" id="emptyOverlay">
+              <div class="empty-msg" id="emptyMsg">正在读取本地连接状态…</div>
+            </div>
+          </div>
+
+          <div class="colorbar-wrap" aria-label="温度色标">
+            <canvas id="colorbarCanvas" width="14" height="360"></canvas>
+            <div class="colorbar-ticks mono">
+              <span id="cbMax">--.-°</span>
+              <span class="cb-mid" id="cbMid">--.-°</span>
+              <span id="cbMin">--.-°</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Compact Replay & OSS Archive Dock (shown ONLY in Replay mode) -->
+        <div class="replay-dock" id="replayBar" hidden>
+          <div class="replay-row-top">
+            <!-- Collapsible Aliyun OSS Cloud Fetch Popover -->
+            <div class="popover-anchor">
+              <button id="btnToggleOssPanel" class="btn btn-sm" type="button">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z" />
+                </svg>
+                <span>云端归档</span>
+              </button>
+              <div class="popover-panel oss-popover" id="ossPopover" hidden>
+                <div class="popover-head">
+                  <div>
+                    <strong>阿里云 OSS 归档拉取</strong>
+                    <span class="badge mono" id="ossBucketBadge">未加载</span>
+                  </div>
+                  <button id="btnRefreshOss" class="btn btn-xs" type="button">刷新目录</button>
+                </div>
+                <div class="oss-grid">
+                  <label class="mini-field">
+                    <span>设备</span>
+                    <select id="selectOssDevice" aria-label="OSS设备"></select>
+                  </label>
+                  <label class="mini-field">
+                    <span>日期</span>
+                    <select id="selectOssDate" aria-label="OSS日期"></select>
+                  </label>
+                  <label class="mini-field">
+                    <span>拉取范围</span>
+                    <select id="selectOssRange" aria-label="OSS范围">
+                      <option value="latest:300" selected>最新 300 帧 (约1分钟)</option>
+                      <option value="latest:1000">最新 1000 帧 (约3分钟)</option>
+                      <option value="around_time:300">指定时刻前后 300 帧 (自动定位)</option>
+                      <option value="around_time:1000">指定时刻前后 1000 帧 (自动定位)</option>
+                      <option value="from_time:300">指定时段起 300 帧</option>
+                      <option value="from_time:1000">指定时段起 1000 帧</option>
+                    </select>
+                  </label>
+                  <label class="mini-field" id="ossStartHhmmWrap" hidden>
+                    <span>目标时刻 (时:分:秒)</span>
+                    <div class="time-seg-box mono" id="ossStartTimeBox" title="只需输入数字 (时:分:秒)，自动跳格，回车即可拉取">
+                      <input id="inputOssStartHH" class="time-seg-part mono" type="text" inputmode="numeric" maxlength="2" placeholder="  " autocomplete="off" spellcheck="false" aria-label="目标小时" />
+                      <span class="time-seg-sep" aria-hidden="true">:</span>
+                      <input id="inputOssStartMM" class="time-seg-part mono" type="text" inputmode="numeric" maxlength="2" placeholder="  " autocomplete="off" spellcheck="false" aria-label="目标分钟" />
+                      <span class="time-seg-sep" aria-hidden="true">:</span>
+                      <input id="inputOssStartSS" class="time-seg-part mono" type="text" inputmode="numeric" maxlength="2" placeholder="  " autocomplete="off" spellcheck="false" aria-label="目标秒" />
+                      <input id="inputOssStartHhmm" type="hidden" value="" />
+                    </div>
+                  </label>
+                </div>
+                <div class="oss-periods-box" id="ossPeriodsBox">
+                  <div class="oss-periods-head">
+                    <span>当日可用录像时段 (北京时间)</span>
+                    <span class="mono muted" id="ossPeriodsMeta">请选择设备与日期</span>
+                  </div>
+                  <div class="oss-day-bar" id="ossDayBar" role="group" aria-label="24小时录像时段分布"></div>
+                  <div class="oss-day-scale mono">
+                    <span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span>
+                  </div>
+                  <div class="oss-period-chips" id="ossPeriodChips"></div>
+                </div>
+                <div class="popover-foot">
+                  <span class="mono muted oss-status" id="ossSyncStatus" aria-live="polite">就绪</span>
+                  <button id="btnSyncOss" class="btn btn-primary btn-sm" type="button">拉取并回放</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="replay-jump-group">
+              <div class="time-seg-box mono" id="replayJumpTimeBox" title="只需输入数字 (时:分:秒)，自动跳格无需输入冒号，回车即可定位">
+                <input id="inputReplayJumpHH" class="time-seg-part mono" type="text" inputmode="numeric" maxlength="2" placeholder="  " autocomplete="off" spellcheck="false" aria-label="小时 (00-23)" />
+                <span class="time-seg-sep" aria-hidden="true">:</span>
+                <input id="inputReplayJumpMM" class="time-seg-part mono" type="text" inputmode="numeric" maxlength="2" placeholder="  " autocomplete="off" spellcheck="false" aria-label="分钟 (00-59)" />
+                <span class="time-seg-sep" aria-hidden="true">:</span>
+                <input id="inputReplayJumpSS" class="time-seg-part mono" type="text" inputmode="numeric" maxlength="2" placeholder="  " autocomplete="off" spellcheck="false" aria-label="秒 (00-59)" />
+                <input id="inputReplayJumpTime" type="hidden" value="" />
+              </div>
+              <button id="btnReplayJumpTime" class="btn btn-sm" type="button" title="定位到指定时刻">定位</button>
+              <span class="mono replay-jump-hint" id="replayJumpHint" aria-live="polite" hidden></span>
+            </div>
+
+            <button id="btnAuditDataset" class="btn btn-primary btn-sm" type="button">算法跑批</button>
+
+            <button id="btnRefreshDatasets" class="icon-btn" type="button" title="刷新本地数据集列表" aria-label="刷新本地数据集列表">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M23 4v6h-6" /><path d="M1 20v-6h6" />
+                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+              </svg>
+            </button>
+          </div>
+
+          <div class="replay-row-transport">
+            <div class="transport-btns">
+              <button id="btnReplayPrev" class="icon-btn" type="button" title="上一帧" aria-label="上一帧">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="19 20 9 12 19 4 19 20" /><line x1="5" y1="19" x2="5" y2="5" /></svg>
+              </button>
+              <button id="btnReplayPlay" class="btn btn-primary btn-sm play-btn" type="button">播放</button>
+              <button id="btnReplayNext" class="icon-btn" type="button" title="下一帧" aria-label="下一帧">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4" /><line x1="19" y1="5" x2="19" y2="19" /></svg>
+              </button>
+            </div>
+
+            <div class="timeline-wrap">
+              <div class="timeline-markers" id="timelineMarkers" aria-hidden="true"></div>
+              <input id="sliderReplay" class="scrub-slider" type="range" min="0" max="0" value="0" aria-label="回放进度条" />
+            </div>
+
+            <select id="selectReplayFps" class="fps-select mono" aria-label="回放帧率">
+              <option value="1">1 FPS</option>
+              <option value="5" selected>5 FPS</option>
+              <option value="10">10 FPS</option>
+              <option value="15">15 FPS</option>
+              <option value="25">25 FPS</option>
+            </select>
+            <span class="mono replay-wall-clock" id="replayWallClock" title="当前帧采集北京时间 (HH:MM:SS)">--:--:--</span>
+            <span class="mono replay-counter" id="replayCounter">0 / 0</span>
+          </div>
+        </div>
+
+        <!-- Stage Footer: Precision Thermal Strip + Measurement Exports -->
+        <div class="stage-footer">
+          <div class="telemetry-strip mono">
+            <span>高 <strong class="t-hot" id="statMax">--.-°C</strong></span>
+            <span>低 <strong class="t-cold" id="statMin">--.-°C</strong></span>
+            <span>均 <strong id="statMean">--.-°C</strong></span>
+            <span>环温 <strong id="statAmb">--.-°C</strong></span>
+            <span>耗时 <strong id="statProcMs">-- ms</strong></span>
+            <span id="statRoiWrap" hidden>ROI <strong class="t-roi" id="statRoi">--</strong></span>
+          </div>
+          <div class="footer-tools">
+            <button id="btnClearOverlays" class="btn btn-xs btn-ghost" type="button" title="清除测温标点与测温ROI">清标点</button>
+            <button id="btnExportPng" class="btn btn-xs btn-ghost" type="button" title="导出当前画面 PNG">PNG</button>
+            <button id="btnExportCsv" class="btn btn-xs btn-ghost" type="button" title="导出原始温度矩阵 CSV">CSV</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Zone 3 (Right): 调参区域（常驻精简工具栏 + 悬浮调参抽屉） -->
+    <aside class="zone zone-tuning" id="tuningZone" aria-label="调参区域">
+      <div class="side-rail tuning-rail" id="tuningRail">
+        <div class="rail-head">
+          <span class="zone-tag tuning">调参</span>
+        </div>
+        <div class="rail-tool-stack">
+          <button id="railTabParams" class="rail-tool-btn" type="button" aria-expanded="false" aria-controls="tuningDrawer" title="展开参数标定与无损录制">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" />
+              <line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" />
+              <line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" />
+              <line x1="1" y1="14" x2="7" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="17" y1="16" x2="23" y2="16" />
+            </svg>
+            <span>参数</span>
+          </button>
+          <button id="railTabImage" class="rail-tool-btn" type="button" aria-expanded="false" aria-controls="tuningDrawer" title="展开色卡、温区与滤波调参">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="13.5" cy="6.5" r="1.5" /><circle cx="17.5" cy="10.5" r="1.5" /><circle cx="8.5" cy="7.5" r="1.5" />
+              <path d="M12 2a10 10 0 0 0 0 20 2 2 0 0 0 2-2v-.5a1.5 1.5 0 0 1 1.5-1.5H17a5 5 0 0 0 5-5c0-5-4.5-11-10-11z" />
+            </svg>
+            <span>成像</span>
+          </button>
+          <button id="railTabHardware" class="rail-tool-btn" type="button" aria-expanded="false" aria-controls="tuningDrawer" title="展开 MI1602 硬件遥测与曲线体检">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+            </svg>
+            <span>遥测</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Floating Right Tuning Drawer (slides over right edge without squeezing center thermal stage) -->
+      <div class="zone-drawer drawer-right" id="tuningDrawer" hidden>
+        <div class="zone-bar drawer-bar">
+          <div class="zone-title-group">
+            <span class="zone-tag tuning">调参区域</span>
+            <span class="zone-sub">参数 · 成像 · 遥测</span>
+          </div>
+          <button id="btnCloseTuningDrawer" class="btn btn-xs btn-ghost" type="button" title="收起调参抽屉">收起 ▸</button>
+        </div>
+
+        <nav class="inspector-tabs tuning-tabs" role="tablist" aria-label="调参分类">
+        <button id="tabBtnAlgo" class="ins-tab active" role="tab" aria-selected="true" type="button">
+          参数标定
+        </button>
+        <button id="tabBtnImage" class="ins-tab" role="tab" aria-selected="false" type="button">
+          画面成像
+        </button>
+        <button id="tabBtnHardware" class="ins-tab" role="tab" aria-selected="false" type="button">
+          硬件遥测
+        </button>
+      </nav>
+
+      <!-- Tuning Tab 1: Device & Rule Calibration Parameters + Lossless Recording -->
+      <div id="tabPaneParams" class="zone-body inspector-pane">
+        <section class="panel-block local-settings" aria-labelledby="settingsTitle">
+          <div class="settings-head">
+            <h2 id="settingsTitle">本地参数</h2>
+            <span>修改后自动保存到本机</span>
+          </div>
+          <div class="settings-target">
+            <span id="targetKind">设备</span>
+            <strong id="targetName" class="mono">正在确认对象…</strong>
+          </div>
+          <div class="settings-fields">
+            <label>安装视角
+              <select id="selectMountMode" aria-label="模组安装视角" disabled>
+                <option value="side_angled" selected>侧装 / 斜俯视</option>
+                <option value="top_down">顶装垂直俯视</option>
+              </select>
+            </label>
+            <label>感知引擎
+              <select id="selectPerceptionBackend" aria-label="感知算法引擎" disabled>
+                <option value="auto" selected>自动 (优先轻量AI)</option>
+                <option value="ml">轻量AI模型 (ONNX)</option>
+                <option value="heuristic">经典几何规则</option>
+              </select>
+            </label>
+            <label>设备形态
+              <select id="selectDeviceProfile" aria-label="设备SKU形态" disabled>
+                <option value="fixed_dual_modal" selected>固定双模 (红外+雷达)</option>
+                <option value="portable_ir_service">便捷纯红外 (仅查房服务)</option>
+              </select>
+            </label>
+            <label class="sep-toggle-label">人/床分离层
+              <span class="sep-toggle-wrap">
+                <input id="chkShowSceneSeparation" type="checkbox" checked />
+                <span id="sceneSepBadge" class="mono muted">人 — · 床 —</span>
+              </span>
+            </label>
+          </div>
+          <div class="settings-row">
+            <span class="mono" id="bedRoiHint">床区 —</span>
+            <button id="btnClearBedRoi" class="btn btn-xs btn-ghost" type="button" disabled>清除床区</button>
+          </div>
+          <div class="settings-feedback">
+            <span id="configStatus" role="status" aria-live="polite" aria-atomic="true">正在读取本地配置…</span>
+            <button class="btn btn-xs" id="btnReloadConfig" type="button" hidden>重新读取</button>
+          </div>
+        </section>
+
+        <!-- Dual-Modal 30s Self-Check -->
+        <section class="panel-block install-check-card live-only" id="installCheckPanel">
+          <div class="block-head install-check-head">
+            <div class="block-title-group">
+              <h2>30s 双模校验</h2>
+              <span class="badge mono" id="installCheckBadge">待自检</span>
+            </div>
+            <button id="btnStartInstallCheck" class="btn btn-xs btn-primary" type="button" title="单人仰卧静卧 30 秒，联合核验热像床区与 K6 雷达心肺锁定">开始 30s 校验</button>
+          </div>
+          <div class="install-progress-wrap">
+            <div class="install-progress-track">
+              <div class="install-progress-fill" id="installCheckProgressFill" style="width: 0%;"></div>
+            </div>
+            <span class="mono muted install-progress-text" id="installCheckProgressText">0% · 0.0 / 30.0s</span>
+          </div>
+          <ul class="install-check-list" id="installCheckList"></ul>
+          <div class="install-check-tips" id="installCheckTips" hidden></div>
+          <div class="install-check-bed-actions" id="installCheckAutoBedActions" hidden>
+            <span class="mono" id="installCheckAutoBedSummary">已拟合床区</span>
+            <div class="bed-draw-actions">
+              <button id="btnApplyInstallBed" class="btn btn-xs btn-primary" type="button">采用床区</button>
+              <button id="btnEditInstallBed" class="btn btn-xs" type="button">微调</button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Tuning Tab 2: Thermal Imaging & Calibration -->
+      <div id="tabPaneImage" class="zone-body inspector-pane" hidden>
+        <section class="panel-block">
+          <div class="block-head">
+            <h2>伪彩色色卡</h2>
+            <span class="mono muted" id="activeColormapName">Inferno</span>
+          </div>
+          <div class="colormap-grid" id="colormapList" role="listbox" aria-label="伪彩色色卡"></div>
+        </section>
+
+        <section class="panel-block">
+          <div class="block-head">
+            <h2>动态温区与滤波</h2>
+          </div>
+          <div class="form-grid">
+            <label class="field">
+              <span>画面输出模式</span>
+              <select id="selectOutputMode" aria-label="画面输出模式">
+                <option value="raw" selected>全图（原始热像）</option>
+                <option value="person_only">纯人像（抠除背景）</option>
+                <option value="focus">人像聚焦（背景压暗）</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>动态范围策略</span>
+              <select id="selectRangeMode">
+                <option value="robust" selected>智能抗噪 (P2 – P98)</option>
+                <option value="auto">全范围 (Min – Max)</option>
+                <option value="manual">手动锁定温区</option>
+              </select>
+            </label>
+
+            <div class="manual-range" id="manualRangeBox" hidden>
+              <label class="field">
+                <span>最低 (°C)</span>
+                <input id="inputManualMin" class="mono" type="number" step="0.5" value="15.0" />
+              </label>
+              <label class="field">
+                <span>最高 (°C)</span>
+                <input id="inputManualMax" class="mono" type="number" step="0.5" value="38.0" />
+              </label>
+            </div>
+
+            <label class="field">
+              <span>空间降噪</span>
+              <select id="selectSpatialFilter">
+                <option value="none">关闭 (原始像素)</option>
+                <option value="median3" selected>3×3 中值滤波 (推荐)</option>
+                <option value="gauss3">3×3 高斯平滑</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>时域 EMA 平滑</span>
+              <select id="selectTemporalAlpha">
+                <option value="1.0">关闭 (1.0)</option>
+                <option value="0.75" selected>极轻平滑 (α = 0.75)</option>
+                <option value="0.5">轻度平滑 (α = 0.50)</option>
+                <option value="0.3">中度平滑 (α = 0.30)</option>
+                <option value="0.15">强力稳态 (α = 0.15)</option>
+              </select>
+            </label>
+          </div>
+        </section>
+
+        <section class="panel-block">
+          <div class="block-head">
+            <h2>画面方向与渲染</h2>
+          </div>
+          <div class="chip-row">
+            <button id="btnRotLeft" class="btn btn-sm" type="button">-90°</button>
+            <button id="btnRotRight" class="btn btn-sm" type="button">+90°</button>
+            <button id="btnRotReset" class="btn btn-sm" type="button">重置 0°</button>
+            <button id="btnFlipH" class="btn btn-sm" type="button">水平镜像</button>
+          </div>
+          <div class="chip-row" style="margin-top:8px;">
+            <button id="btnSmoothCanvas" class="btn btn-sm active" type="button">双线性平滑</button>
+          </div>
+        </section>
+      </div>
+
+      <!-- Tuning Tab 3: Hardware Telemetry & Health Check -->
+      <div id="tabPaneHardware" class="zone-body inspector-pane" hidden>
+        <section class="panel-block">
+          <div class="block-head">
+            <h2>MI1602 模组遥测</h2>
+            <span class="badge mono" id="crcBadge">CRC --</span>
+          </div>
+          <div class="hw-grid">
+            <div class="hw-cell">
+              <span class="cell-label">供电 VDD</span>
+              <strong class="hw-val mono" id="kpiVdd">--.---- V</strong>
+              <span class="cell-sub" id="kpiVddNote">规格 3.2~3.4 V</span>
+            </div>
+            <div class="hw-cell">
+              <span class="cell-label">芯片结温 Tdie</span>
+              <strong class="hw-val mono" id="kpiTdie">--.-- °C</strong>
+              <span class="cell-sub" id="kpiTdieNote">工作 -20~85 °C</span>
+            </div>
+            <div class="hw-cell">
+              <span class="cell-label">实时帧率</span>
+              <strong class="hw-val mono" id="kpiFps">--.- FPS</strong>
+              <span class="cell-sub mono" id="kpiSensorFps">模组 --.- FPS</span>
+            </div>
+            <div class="hw-cell">
+              <span class="cell-label">帧计数 / 错帧</span>
+              <strong class="hw-val mono" id="kpiFc">#--</strong>
+              <span class="cell-sub mono" id="kpiErrCount">累计 0 · 错 0</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel-block">
+          <div class="block-head">
+            <h2>实时遥测曲线</h2>
+            <span class="mono muted" id="chartSamples">0 点</span>
+          </div>
+          <div class="chart-block">
+            <div class="chart-label"><span>VDD (V)</span><span class="mono" id="chartVddRange">--</span></div>
+            <canvas id="chartVdd" class="sparkline" width="320" height="54"></canvas>
+          </div>
+          <div class="chart-block">
+            <div class="chart-label"><span>Tdie (°C)</span><span class="mono" id="chartTdieRange">--</span></div>
+            <canvas id="chartTdie" class="sparkline" width="320" height="54"></canvas>
+          </div>
+          <div class="chart-block">
+            <div class="chart-label"><span>场景 高 / 均 / 低 (°C)</span><span class="mono" id="chartTempRange">--</span></div>
+            <canvas id="chartTemp" class="sparkline" width="320" height="62"></canvas>
+          </div>
+        </section>
+
+        <section class="panel-block">
+          <div class="block-head">
+            <h2>数据集硬件体检</h2>
+            <button id="btnQuickAnalyze" class="btn btn-xs" type="button">运行体检</button>
+          </div>
+          <div id="healthReportBody" class="health-body">
+            <p class="empty-hint">可批量校验 CRC-16 通过率、VDD 纹波、Tdie 温漂与静态坏点候选数（规格 ≤ 200）。</p>
+          </div>
+        </section>
+      </div>
+      </div>
+    </aside>
+  </main>
+
+  <script>
+    /* Pure ES5 compatibility shims & boot guard for legacy Chromium / 360 / QQ / Safari / Edge */
+    (function () {
+      window.__MI1602_BOOTED__ = false;
+      if (typeof Element !== "undefined" && !Element.prototype.replaceChildren) {
+        Element.prototype.replaceChildren = function () {
+          while (this.firstChild) this.removeChild(this.firstChild);
+          for (var i = 0; i < arguments.length; i++) {
+            var n = arguments[i];
+            if (typeof n === "string") this.appendChild(document.createTextNode(n));
+            else if (n) this.appendChild(n);
+          }
+        };
+      }
+      if (typeof NodeList !== "undefined" && NodeList.prototype && !NodeList.prototype.forEach) {
+        NodeList.prototype.forEach = Array.prototype.forEach;
+      }
+      if (!Object.entries) {
+        Object.entries = function (obj) {
+          var keys = Object.keys(obj), res = [];
+          for (var i = 0; i < keys.length; i++) res.push([keys[i], obj[keys[i]]]);
+          return res;
+        };
+      }
+      if (!Object.values) {
+        Object.values = function (obj) {
+          var keys = Object.keys(obj), res = [];
+          for (var i = 0; i < keys.length; i++) res.push(obj[keys[i]]);
+          return res;
+        };
+      }
+      if (!Array.prototype.includes) {
+        Array.prototype.includes = function (v) { return this.indexOf(v) !== -1; };
+      }
+      if (!String.prototype.startsWith) {
+        String.prototype.startsWith = function (s, pos) { return this.substr(pos || 0, s.length) === s; };
+      }
+      if (!String.prototype.endsWith) {
+        String.prototype.endsWith = function (s, len) {
+          var l = len === undefined || len > this.length ? this.length : len;
+          return this.substring(l - s.length, l) === s;
+        };
+      }
+      if (!window.performance || !window.performance.now) {
+        window.performance = window.performance || {};
+        var t0 = Date.now();
+        window.performance.now = function () { return Date.now() - t0; };
+      }
+      if (!window.requestAnimationFrame) {
+        window.requestAnimationFrame = function (cb) { return setTimeout(function () { cb(window.performance.now()); }, 16); };
+      }
+      function showBootFallback(reason) {
+        var msg = document.getElementById("emptyMsg");
+        var pill = document.getElementById("connPill");
+        if (pill && pill.textContent === "连接中…") pill.textContent = "兼容模式提示";
+        if (msg) {
+          msg.innerHTML =
+            "当前浏览器内核版本过低，未能加载完整交互脚本" +
+            (reason ? "（" + String(reason).slice(0, 60) + "）" : "") +
+            "。<br/>若使用 360/QQ/搜狗浏览器请切换为「极速模式」，或点击查看兼容实时画面：<a href=\"api/live/person_only.mjpg\" style=\"color:#38bdf8;text-decoration:underline;\">纯视频流直出</a>";
+        }
+      }
+      window.addEventListener("error", function (evt) {
+        if (!window.__MI1602_BOOTED__) {
+          showBootFallback(evt && evt.message ? evt.message : "脚本解析失败");
+        }
+      });
+      setTimeout(function () {
+        if (!window.__MI1602_BOOTED__) {
+          showBootFallback("脚本未完成初始化");
+        }
+      }, 3000);
+    })();
+  </script>
+  <script src="static/app.js?v=20261216ml1"></script>
+</body>
+</html>

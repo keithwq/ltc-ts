@@ -1,0 +1,41 @@
+# 在已确认的独立 Linux 测试机上使用，需 systemd、Python 3.12 和 venv。
+# 首次安装前确认下列路径和端口均空闲，勿覆盖其他服务。
+# sha256sum -c mi1602-viewer-linux.tar.gz.sha256
+# tar -xzf mi1602-viewer-linux.tar.gz -C /opt
+# cd /opt/mi1602-viewer
+# python3.12 -m venv venv
+# venv/bin/python -m pip install -r requirements.txt
+# 由管理员在主机上单独配置 /etc/mi1602-viewer.env，仅 root 可读，权限 0600。
+# 每行一个 KEY=value，设置 ALIYUN_OSS_ACCESS_KEY_ID 和 ALIYUN_OSS_ACCESS_KEY_SECRET，
+# 使用仅允许列举和读取该设备热像的账号。默认沿用项目存储桶和上海节点。
+# install -m 0644 scripts/mi1602.service /etc/systemd/system/mi1602.service
+# systemctl daemon-reload
+# systemctl enable --now mi1602.service
+# systemctl status mi1602.service
+# 仅 8080 为公开观看端口，HTTP 与 WebSocket 均免登录。8765 限本机调试。
+# 如有专用 HTTPS 代理，仅转发至 8080，并支持 /ws/live 的 WebSocket 升级。
+# 测试结束可用 systemctl disable --now mi1602.service 停止对外服务。
+[Unit]
+Description=MI1602 private dashboard and public image viewer
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=mi1602-viewer
+StateDirectoryMode=0700
+WorkingDirectory=/opt/mi1602-viewer
+EnvironmentFile=/etc/mi1602-viewer.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/mi1602-viewer/venv/bin/python scripts/run_dashboard.py --host 127.0.0.1 --port 8765 --viewer-host 0.0.0.0 --viewer-port 8080 --data-root /var/lib/mi1602-viewer --source aliyun_oss --device ASH01202
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

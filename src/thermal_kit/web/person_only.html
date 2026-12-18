@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1" />
+  <meta name="renderer" content="webkit" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>纯人像实时直出 · 热成像前景提取</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #000000;
+      --bar: rgba(14, 18, 26, 0.86);
+      --border: rgba(255, 255, 255, 0.12);
+      --text: #e6edf3;
+      --muted: #8b9bb0;
+      --ok: #34d399;
+      --accent: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .topbar {
+      height: 46px;
+      padding: 0 14px;
+      background: var(--bar);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-shrink: 0;
+      backdrop-filter: blur(8px);
+    }
+    .left, .right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #64748b;
+      flex-shrink: 0;
+    }
+    .dot.live { background: var(--ok); box-shadow: 0 0 8px rgba(52, 211, 153, 0.65); }
+    .title { font-size: 13px; font-weight: 600; white-space: nowrap; }
+    .pill {
+      font-family: "JetBrains Mono", Consolas, monospace;
+      font-size: 11.5px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .pill.active { color: #a7f3d0; border-color: rgba(52, 211, 153, 0.45); background: rgba(16, 185, 129, 0.14); }
+    .seg {
+      display: inline-flex;
+      padding: 2px;
+      border-radius: 7px;
+      background: #080c12;
+      border: 1px solid var(--border);
+      gap: 2px;
+    }
+    .seg button, .btn, select {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      padding: 4px 9px;
+      border-radius: 5px;
+      cursor: pointer;
+      font-family: inherit;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+    .seg button.active {
+      background: rgba(16, 185, 129, 0.2);
+      color: #d1fae5;
+      box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.45);
+    }
+    .btn, select {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .btn:hover, select:hover { background: rgba(255, 255, 255, 0.12); }
+    .stage {
+      flex: 1;
+      min-height: 0;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #000000;
+      padding: 10px;
+    }
+    canvas {
+      max-width: 100%;
+      max-height: 100%;
+      aspect-ratio: 4 / 3;
+      object-fit: contain;
+      background: #000000;
+      border-radius: 6px;
+    }
+    .empty-pill {
+      position: absolute;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(15, 20, 28, 0.85);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 12.5px;
+      pointer-events: none;
+    }
+    .empty-pill[hidden] { display: none; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="left">
+      <span class="dot" id="dot"></span>
+      <span class="title" id="title">ASH01202 · 纯人像实时直出</span>
+      <span class="pill" id="metaPill">连接中…</span>
+    </div>
+    <div class="right">
+      <div class="seg" role="tablist" aria-label="输出模式">
+        <button id="mPerson" class="active" type="button">纯人像</button>
+        <button id="mFocus" type="button">人像聚焦</button>
+        <button id="mRaw" type="button">原图对比</button>
+      </div>
+      <select id="selCmap" aria-label="色卡">
+        <option value="inferno" selected>Inferno</option>
+        <option value="ironbow">Ironbow</option>
+        <option value="white_hot">White Hot</option>
+        <option value="arctic">Arctic</option>
+        <option value="green_hot">Green Hot</option>
+      </select>
+      <a class="btn" id="btnPng" href="api/live/person_only.png?bg=transparent" download="person_only_rgba.png" title="下载当前透明背景纯人像 PNG">透明 PNG</a>
+      <a class="btn" id="btnMjpg" href="api/live/person_only.mjpg" target="_blank" rel="noopener" title="打开标准 MJPEG 实时纯人像视频流">MJPEG 流</a>
+      <a class="btn" href="./" title="返回完整调试与监管平台">主平台</a>
+    </div>
+  </header>
+
+  <main class="stage">
+    <canvas id="cv" width="960" height="720"></canvas>
+    <div class="empty-pill" id="emptyPill">等待实时帧…</div>
+  </main>
+
+  <script>
+    (() => {
+      "use strict";
+      const W = 160, H = 120, N = W * H, K0 = 273.15;
+      function buildLut(stops) {
+        const lut = new Uint8Array(256 * 3);
+        for (let i = 0; i < 256; i++) {
+          const t = i / 255;
+          let s0 = stops[0], s1 = stops[stops.length - 1];
+          for (let k = 0; k < stops.length - 1; k++) {
+            if (t >= stops[k][0] && t <= stops[k + 1][0]) { s0 = stops[k]; s1 = stops[k + 1]; break; }
+          }
+          const f = (t - s0[0]) / ((s1[0] - s0[0]) || 1);
+          lut[i * 3] = Math.round(s0[1] + (s1[1] - s0[1]) * f);
+          lut[i * 3 + 1] = Math.round(s0[2] + (s1[2] - s0[2]) * f);
+          lut[i * 3 + 2] = Math.round(s0[3] + (s1[3] - s0[3]) * f);
+        }
+        return lut;
+      }
+      const LUTS = {
+        inferno: buildLut([[0,0,0,4],[.14,28,16,68],[.29,87,16,110],[.43,138,34,106],[.57,188,55,84],[.71,228,90,49],[.86,249,142,9],[1,252,255,164]]),
+        ironbow: buildLut([[0,0,0,10],[.18,32,0,128],[.36,128,0,160],[.54,210,40,80],[.72,248,125,15],[.88,255,215,60],[1,255,255,255]]),
+        white_hot: buildLut([[0,0,0,0],[1,255,255,255]]),
+        arctic: buildLut([[0,5,15,70],[.28,0,130,230],[.52,60,230,245],[.76,250,210,80],[1,255,70,20]]),
+        green_hot: buildLut([[0,0,10,5],[.45,10,120,40],[.8,80,235,90],[1,230,255,230]]),
+      };
+
+      const cv = document.getElementById("cv");
+      const ctx = cv.getContext("2d");
+      const off = document.createElement("canvas");
+      off.width = W; off.height = H;
+      const offCtx = off.getContext("2d");
+      const imgData = offCtx.createImageData(W, H);
+      const out32 = new Uint32Array(imgData.data.buffer);
+
+      const dot = document.getElementById("dot");
+      const titleEl = document.getElementById("title");
+      const metaPill = document.getElementById("metaPill");
+      const emptyPill = document.getElementById("emptyPill");
+      const selCmap = document.getElementById("selCmap");
+      const btnPng = document.getElementById("btnPng");
+      const btnMjpg = document.getElementById("btnMjpg");
+      const btnMap = {
+        person_only: document.getElementById("mPerson"),
+        focus: document.getElementById("mFocus"),
+        raw: document.getElementById("mRaw"),
+      };
+
+      let mode = "person_only";
+      let cmapId = "inferno";
+      const dec = new TextDecoder();
+      const rawC = new Float32Array(N);
+      const medC = new Float32Array(N);
+      const emaC = new Float32Array(N);
+      const dispC = new Float32Array(N);
+      const alphaTarget = new Float32Array(N);
+      const alphaDisp = new Float32Array(N);
+      let hasEma = false, hasFrame = false, hasAlpha = false;
+      let scaleLo = 20, scaleHi = 35, targetLo = 20, targetHi = 35;
+      let lastRaf = performance.now();
+
+      function syncLinks() {
+        const bg = mode === "focus" ? "dim" : "black";
+        btnPng.href = `api/live/person_only.png?cmap=${encodeURIComponent(cmapId)}&bg=transparent`;
+        btnMjpg.href = `api/live/person_only.mjpg?cmap=${encodeURIComponent(cmapId)}&bg=${bg}`;
+      }
+      function setMode(next) {
+        mode = next;
+        const keys = Object.keys(btnMap);
+        for (let i = 0; i < keys.length; i++) {
+          const k = keys[i];
+          btnMap[k].classList.toggle("active", k === mode);
+        }
+        syncLinks();
+        if (hasFrame) paint();
+      }
+      btnMap.person_only.onclick = () => setMode("person_only");
+      btnMap.focus.onclick = () => setMode("focus");
+      btnMap.raw.onclick = () => setMode("raw");
+      selCmap.onchange = () => { cmapId = selCmap.value; syncLinks(); if (hasFrame) paint(); };
+      syncLinks();
+
+      function median3(src, dst) {
+        let a, b, c, d, e, f, g, h, k, t;
+        for (let y = 0; y < H; y++) {
+          const y0 = y > 0 ? y - 1 : 0, y2 = y < H - 1 ? y + 1 : H - 1;
+          const r0 = y0 * W, r1 = y * W, r2 = y2 * W;
+          for (let x = 0; x < W; x++) {
+            const x0 = x > 0 ? x - 1 : 0, x2 = x < W - 1 ? x + 1 : W - 1;
+            a = src[r0+x0]; b = src[r0+x]; c = src[r0+x2];
+            d = src[r1+x0]; e = src[r1+x]; f = src[r1+x2];
+            g = src[r2+x0]; h = src[r2+x]; k = src[r2+x2];
+            if (a > b) { t=a;a=b;b=t; } if (b > c) { t=b;b=c;c=t; } if (a > b) { t=a;a=b;b=t; }
+            if (d > e) { t=d;d=e;e=t; } if (e > f) { t=e;e=f;f=t; } if (d > e) { t=d;d=e;e=t; }
+            if (g > h) { t=g;g=h;h=t; } if (h > k) { t=h;h=k;k=t; } if (g > h) { t=g;g=h;h=t; }
+            if (a < d) a = d; if (a < g) a = g;
+            if (c > f) c = f; if (c > k) c = k;
+            if (b > e) { t=b;b=e;e=t; } if (e > h) { t=e;e=h;h=t; } if (b > e) { t=b;b=e;e=t; }
+            if (a > e) { t=a;a=e;e=t; } if (e > c) { t=e;e=c;c=t; } if (a > e) e = a;
+            dst[r1 + x] = e;
+          }
+        }
+      }
+
+      function paint() {
+        const lut = LUTS[cmapId] || LUTS.inferno;
+        const inv = 255 / Math.max(0.5, scaleHi - scaleLo);
+        let fgCnt = 0;
+        for (let i = 0; i < N; i++) {
+          const a = hasAlpha ? alphaDisp[i] : 1;
+          if (mode === "person_only" && hasAlpha) {
+            if (a <= 0.015) { out32[i] = 0xff000000; continue; }
+            if (a >= 0.14) fgCnt++;
+            let idx = ((dispC[i] - scaleLo) * inv + 0.5) | 0;
+            if (idx < 0) idx = 0; else if (idx > 255) idx = 255;
+            const o = idx * 3;
+            out32[i] = (255 << 24) | (((lut[o+2]*a+0.5)|0) << 16) | (((lut[o+1]*a+0.5)|0) << 8) | ((lut[o]*a+0.5)|0);
+          } else if (mode === "focus" && hasAlpha) {
+            const gain = 0.2 + 0.8 * a;
+            let idx = ((dispC[i] - scaleLo) * inv + 0.5) | 0;
+            if (idx < 0) idx = 0; else if (idx > 255) idx = 255;
+            const o = idx * 3;
+            out32[i] = (255 << 24) | (((lut[o+2]*gain+0.5)|0) << 16) | (((lut[o+1]*gain+0.5)|0) << 8) | ((lut[o]*gain+0.5)|0);
+          } else {
+            let idx = ((dispC[i] - scaleLo) * inv + 0.5) | 0;
+            if (idx < 0) idx = 0; else if (idx > 255) idx = 255;
+            const o = idx * 3;
+            out32[i] = (255 << 24) | (lut[o+2] << 16) | (lut[o+1] << 8) | lut[o];
+          }
+        }
+        offCtx.putImageData(imgData, 0, 0);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(off, 0, 0, cv.width, cv.height);
+        emptyPill.hidden = !(mode === "person_only" && hasAlpha && fgCnt < 16);
+        if (!emptyPill.hidden) emptyPill.textContent = "视野内无人 · 背景已屏蔽";
+      }
+
+      function onPacket(buf) {
+        const dv = new DataView(buf);
+        const mLen = dv.getUint32(0, true);
+        const meta = JSON.parse(dec.decode(new Uint8Array(buf, 4, mLen)));
+        const pOff = 4 + mLen;
+        const pix = new Uint16Array(buf.slice(pOff, pOff + N * 2));
+        for (let i = 0; i < N; i++) rawC[i] = pix[i] * 0.1 - K0;
+        median3(rawC, medC);
+        if (!hasEma) { emaC.set(medC); dispC.set(medC); hasEma = true; }
+        else {
+          for (let i = 0; i < N; i++) {
+            const diff = Math.abs(medC[i] - emaC[i]);
+            const a = diff > 1.8 ? 0.92 : 0.45;
+            emaC[i] = a * medC[i] + (1 - a) * emaC[i];
+          }
+        }
+        const aOff = pOff + N * 2;
+        if (meta.has_person_alpha && buf.byteLength >= aOff + N) {
+          const au8 = new Uint8Array(buf, aOff, N);
+          for (let i = 0; i < N; i++) alphaTarget[i] = au8[i] * (1 / 255);
+          if (!hasAlpha) alphaDisp.set(alphaTarget);
+          hasAlpha = true;
+        }
+        const an = meta.analytics || {};
+        const mt = an.matte || null;
+        if (mode === "person_only" && mt && typeof mt.human_lo_c === "number") {
+          targetLo = mt.human_lo_c;
+          targetHi = Math.max(targetLo + 4.0, mt.human_hi_c);
+        } else {
+          let lo = Infinity, hi = -Infinity;
+          for (let i = 0; i < N; i++) { if (emaC[i] < lo) lo = emaC[i]; if (emaC[i] > hi) hi = emaC[i]; }
+          targetLo = lo + (hi - lo) * 0.04;
+          targetHi = hi - (hi - lo) * 0.01;
+        }
+        if (!hasFrame) { scaleLo = targetLo; scaleHi = targetHi; hasFrame = true; }
+        const dev = meta.device_id || "ASH01202";
+        const fps = meta.stream && meta.stream.rx_fps ? meta.stream.rx_fps.toFixed(1) : "--";
+        const fgPct = mt ? mt.fg_ratio_pct.toFixed(1) : "--";
+        const hasP = mt ? mt.has_person : (an.person_count > 0);
+        const rejN = mt && typeof mt.rejected_non_human === "number" ? mt.rejected_non_human : 0;
+        const rejTxt = rejN > 0 ? ` · 滤除干扰 ${rejN}` : "";
+        dot.className = "dot live";
+        titleEl.textContent = `${dev} · 纯人像实时直出`;
+        metaPill.className = hasP ? "pill active" : "pill";
+        metaPill.textContent = hasP
+          ? `检测到人 · 前景 ${fgPct}%${rejTxt} · ${fps} FPS`
+          : `视野无人${rejTxt} · ${fps} FPS`;
+      }
+
+      function raf(now) {
+        requestAnimationFrame(raf);
+        const dt = Math.min(80, Math.max(1, now - lastRaf));
+        lastRaf = now;
+        if (!hasFrame) return;
+        const k = 1 - Math.exp(-dt / 42);
+        const kSnap = Math.min(1, k * 2.2);
+        for (let i = 0; i < N; i++) {
+          dispC[i] += (emaC[i] - dispC[i]) * k;
+          if (hasAlpha) {
+            const ta = alphaTarget[i];
+            alphaDisp[i] += (ta - alphaDisp[i]) * (ta < 0.02 ? kSnap : k);
+            if (alphaDisp[i] < 0.01 && ta < 0.01) alphaDisp[i] = 0;
+          }
+        }
+        const kr = 1 - Math.exp(-dt / 140);
+        scaleLo += (targetLo - scaleLo) * kr;
+        scaleHi += (targetHi - scaleHi) * kr;
+        paint();
+      }
+      requestAnimationFrame(raf);
+
+      function connect() {
+        const wsUrl = new URL("ws/viewer", location.href).href.replace(/^http/, "ws");
+        const ws = new WebSocket(wsUrl);
+        ws.binaryType = "arraybuffer";
+        ws.onmessage = (e) => { if (e.data instanceof ArrayBuffer) onPacket(e.data); };
+        ws.onclose = () => {
+          dot.className = "dot";
+          metaPill.className = "pill";
+          metaPill.textContent = "重连中…";
+          setTimeout(connect, 1200);
+        };
+      }
+      connect();
+    })();
+  </script>
+</body>
+</html>

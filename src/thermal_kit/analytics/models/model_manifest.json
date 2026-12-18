@@ -1,0 +1,46 @@
+{
+  "thermal_scene_v1": {
+    "filename": "thermal_scene_v1.onnx",
+    "params": 130031,
+    "size_bytes": 528592,
+    "opset_version": 17,
+    "max_abs_diff": 1.1563301086425781e-05,
+    "cpu_1t_median_ms": 3.86,
+    "val_metrics": {
+      "bg_iou": 0.996508046258791,
+      "bed_iou": 0.9655761292666247,
+      "person_iou": 0.8815048090199235,
+      "miou": 0.9478629948484464,
+      "hm_bce": 0.013572787442667917,
+      "offset_l1": 0.05988600951704112
+    },
+    "holdout_excluded": [
+      "ASH01202_20261216_135208"
+    ],
+    "real_train_datasets": [
+      "ASH01202_20261216_1011_1031",
+      "ASH01202_20261216_135110"
+    ],
+    "train_seconds": 587.6
+  },
+  "updated_at_utc": "2026-12-16T14:42:34.045628+00:00",
+  "thermal_action_v1": {
+    "filename": "thermal_action_v1.onnx",
+    "params": 19911,
+    "size_bytes": 97232,
+    "opset_version": 17,
+    "max_abs_diff": 1.1444091796875e-05,
+    "val_metrics": {
+      "posture_macro_f1": 1.0,
+      "standing_f1": 1.0,
+      "sitting_f1": 1.0,
+      "lying_bed_f1": 1.0,
+      "lying_floor_f1": 1.0,
+      "fall_down_recall": 1.0,
+      "fall_down_precision": 1.0
+    },
+    "train_source": "100%_synthetic_through_frozen_scene_v1_and_tracker",
+    "holdout_real_leakage": 0,
+    "train_seconds": 79.7
+  }
+}

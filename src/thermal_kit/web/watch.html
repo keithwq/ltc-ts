@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0c1017">
+  <meta name="robots" content="noindex,nofollow">
+  <title>MI1602 · 实时热像</title>
+  <link rel="icon" href="data:,">
+  <style>
+    * { box-sizing: border-box }
+    :root { color-scheme: dark; --text-secondary:#9fb0c4; --border-focus:#38bdf8; --bg-surface:#121821 }
+    body { margin:0; background:#0c1017; color:#e6edf3; font:14px/1.5 'Segoe UI','PingFang SC','Microsoft YaHei UI',system-ui,sans-serif; font-variant-numeric:tabular-nums }
+    main { max-width:1024px; margin:auto; padding:max(16px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left)) }
+    header,footer,.scale,.colors { display:flex; align-items:center; gap:12px }
+    header,footer { justify-content:space-between }
+    h1 { margin:0; font-size:20px; font-weight:600 }
+    small,footer,.scale { color:var(--text-secondary); font-size:13px }
+    #state { color:#fcd34d; font-weight:600 }
+    #state::before { content:''; display:inline-block; width:8px; height:8px; margin-right:7px; border-radius:50%; background:currentColor; vertical-align:2px }
+    [data-live] #state { color:#86efac }
+    figure { margin:16px 0 0; position:relative; background:#070a0f; border-radius:8px; overflow:hidden }
+    canvas { display:block; width:100%; height:auto; aspect-ratio:4/3 }
+    #message { position:absolute; inset:0; display:grid; place-content:center; text-align:center; color:var(--text-secondary); background:#070a0f }
+    [data-live] #message { display:none }
+    .scale { margin:12px 0 20px }
+    #bar { flex:1; height:8px; border-radius:3px; outline:1px solid #ffffff26 }
+    .colors { gap:4px; padding:4px; background:var(--bg-surface); border-radius:8px; border:1px solid #ffffff14 }
+    button { flex:1; min-height:44px; font:inherit; color:#c8d5e4; border:1px solid transparent; border-radius:6px; background:transparent; cursor:pointer }
+    button[aria-pressed=true] { color:#bae6fd; border-color:#38bdf87a; background:#0ea5e924; font-weight:600 }
+    button:focus-visible { outline:2px solid var(--border-focus) }
+    footer { margin-top:16px }
+    @media (orientation:landscape) and (max-height:640px), (min-width:900px) {
+      main { display:grid; grid-template-columns:minmax(0,1fr) minmax(172px,24%); gap:12px 20px; align-items:center; min-height:100vh; min-height:100dvh }
+      figure { grid-area:1/1/5/2; margin:0; width:100%; max-width:calc((100vh - 32px) * 4 / 3); max-width:calc((100dvh - 32px) * 4 / 3); justify-self:center }
+      header,footer { align-items:flex-start; flex-direction:column; gap:4px }
+      .scale,footer { margin:0 }
+      .scale { gap:6px }
+    }
+  </style>
+  <script src="watch.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <div><small>MI1602 · 160 × 120</small><h1>实时热像</h1></div>
+      <span id="state" role="status">连接中</span>
+    </header>
+    <figure>
+      <canvas width="160" height="120" aria-label="红外热像画面"></canvas>
+      <div id="message">正在等待设备画面…</div>
+    </figure>
+    <div class="scale" aria-label="显示温区"><span id="low">低温</span><div id="bar"></div><span id="high">高温</span></div>
+    <div class="colors" role="group" aria-label="画面配色">
+      <button aria-pressed="true">熔岩</button><button aria-pressed="false">铁红</button><button aria-pressed="false">白热</button>
+    </div>
+    <footer><span id="rate">— 帧/秒</span><span>最近收帧 <time>—</time></span></footer>
+  </main>
+</body>
+</html>

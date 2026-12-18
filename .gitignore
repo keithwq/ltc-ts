@@ -1,0 +1,30 @@
+# Local secrets & cloud credentials (NEVER commit)
+.env
+.env.*
+!.env.example
+secrets/
+*.local.json
+config/local_secrets.*
+
+# Python bytecode & virtualenvs
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+.pytest_cache/
+
+# Large thermal binary datasets & OSS local cache
+data/recordings/
+data/samples/
+data/oss_cache/
+tests/*.rar
+tests/*/*.rar
+tests/*/*.mp4
+
+# OS / Editor / Agent local scratch
+.superpowers/
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
